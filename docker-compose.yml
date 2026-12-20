@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_DB: printhub, POSTGRES_USER: printhub, POSTGRES_PASSWORD: printhub}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U printhub"]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+  api:
+    build: ./backend
+    env_file: .env
+    command: >
+      sh -c "python manage.py makemigrations accounts catalog printers orders billing --noinput &&
+             python manage.py migrate --noinput &&
+             gunicorn printhub.wsgi:application -b 0.0.0.0:8000 -w 3"
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+    volumes: [media:/app/media]
+  worker:
+    build: ./backend
+    command: celery -A printhub worker -l info
+    env_file: .env
+    depends_on: [api]
+    volumes: [media:/app/media]
+  beat:
+    build: ./backend
+    command: celery -A printhub beat -l info
+    env_file: .env
+    depends_on: [api]
+  web:
+    build: ./frontend
+    ports: ["80:80"]
+    depends_on: [api]
+    volumes: [media:/srv/media:ro]
+volumes:
+  pgdata:
+  media:
