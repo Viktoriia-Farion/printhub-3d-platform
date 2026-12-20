@@ -1,0 +1,33 @@
+name: CI
+on:
+  push:
+  release:
+    types: [published]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r backend/requirements.txt ruff
+      - run: ruff check --select E4,E7,E9,F backend/core
+      - run: cd backend && python -m pytest -q tests
+  images:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+  deploy:
+    if: github.event_name == 'release'
+    needs: images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_KEY }}
+          script: cd /opt/printhub && git pull && docker compose up -d --build && docker compose exec -T api python manage.py migrate
